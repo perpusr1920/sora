@@ -50,6 +50,7 @@ button:disabled{opacity:.45}
 <button type="button" id="snd">Matikan suara</button>
 <p style="margin-bottom:0"><button type="button" id="kecil" aria-label="Perkecil karakter">− Perkecil</button> <button type="button" id="besar" aria-label="Perbesar karakter">+ Perbesar</button></p>
 <p><select id="suara" aria-label="Pilih suara"><option value="">Suara otomatis</option></select></p>
+<p id="info" role="status" style="font-size:.85em"></p>
 <p><label>Nada imut <input type="range" id="pitch" min="1" max="2" step="0.05" value="1.05" style="vertical-align:middle;padding:0"></label></p>
 <div id="say" aria-live="polite">Hai, kamu! Aku kangen ngobrol. Gimana harimu?</div>
 <form id="f" style="margin-bottom:12px"><input id="t" placeholder="Tulis pesan" aria-label="Pesan"><button>Kirim</button></form>
@@ -73,25 +74,31 @@ const react={
 let back,hold;
 let sound=true;
 const pemutar=new Audio();let giliran=0;
+addEventListener('pointerdown',()=>{pemutar.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';pemutar.play().catch(()=>{})},{once:true,capture:true});
+const info=t=>{$('#info').textContent=t};
 async function speak(text){
  const no=++giliran;pemutar.pause();
  if('speechSynthesis' in window)speechSynthesis.cancel();
  bicaraSampai=0;
  const pilih=$('#suara').value;
+ info('');
+ if(sound&&text&&pilih.startsWith('g:')&&!gkey)info('Suara Gemini butuh kunci API. Sementara pakai suara bawaan.');
  if(!sound||!text||!pilih.startsWith('g:')||!gkey)return suaraBrowser(text);
  try{
   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent',{method:'POST',
    headers:{'Content-Type':'application/json','x-goog-api-key':gkey},
    body:JSON.stringify({contents:[{role:'user',parts:[{text,speech_metadata:{style:'warm, sweet and playful'}}]}],
     generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{voice:pilih.slice(2)}}}})});
-  if(!r.ok)throw new Error(r.status);
+  if(!r.ok)throw new Error(r.status===429?'kuota suara Gemini habis atau terlalu cepat':'kode '+r.status);
   const d=await r.json(),a=d.candidates[0].content.parts[0].inlineData;
   if(no!==giliran||!sound)return;
   pemutar.src='data:'+(a.mimeType||'audio/wav')+';base64,'+a.data;
   pemutar.onplay=()=>{bicaraSampai=Infinity};
   pemutar.onended=()=>{bicaraSampai=0};
   await pemutar.play();
- }catch(e){if(no===giliran)suaraBrowser(text)}
+ }catch(e){if(no!==giliran)return;
+  info('Pakai suara bawaan dulu: '+(e.name==='NotAllowedError'?'browser memblokir audio, sentuh layar sekali lalu coba lagi':e.message)+'.');
+  suaraBrowser(text)}
 }
 function suaraBrowser(text){
  if(!('speechSynthesis' in window))return;
